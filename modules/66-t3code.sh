@@ -192,6 +192,9 @@ setup_env_file() {
     return 1
   }
   envfile_secure "$T3_ENV_FILE" || return 1
+  # A file from an older, all-commented template gets the placeholders too.
+  # shellcheck disable=SC2086  # deliberate word-splitting: a list of key names
+  envfile_ensure_keys "$T3_ENV_FILE" $LLMENV_KEYS || log_warn "could not add placeholders to $T3_ENV_FILE"
 
   if [ -f "$T3_MANAGED_FILE" ]; then
     log_info "$T3_MANAGED_FILE exists: this host is configured by the provisioning pipeline,"
@@ -240,9 +243,17 @@ setup_env_file() {
     fi
   fi
 
+  local empty=() k2
+  for k2 in LLM_API_KEY LLM_BASE_URL LLM_PROVIDER_ID LLM_MODEL_ID; do
+    [ -n "$(_t3_eff "$k2")" ] || empty+=("$k2")
+  done
+  if [ ${#empty[@]} -gt 0 ]; then
+    log_warn "still to fill in, in $T3_ENV_FILE: ${empty[*]}"
+    log_warn "  edit the file (the values go after '='), then:  devenv --only t3code"
+  fi
   if [ -z "$(_t3_eff LLM_API_KEY)" ]; then
-    log_warn "no LLM_API_KEY yet — OpenCode and Pi cannot reach the endpoint until it is set"
-    log_warn "  add it to $T3_ENV_FILE without echoing it (docs/t3code.md#the-api-key):"
+    log_warn "no LLM_API_KEY yet — OpenCode and Pi cannot reach the endpoint until it is set."
+    log_warn "  To set it without it landing in your shell history (docs/t3code.md#the-api-key):"
     log_warn "    read -rsp 'LLM API key: ' LLM_API_KEY && export LLM_API_KEY && devenv --only t3code"
   elif [ -n "${LLM_API_KEY:-}" ] && [ "$LLM_API_KEY" != "$(_t3_eff LLM_API_KEY)" ]; then
     log_warn "the LLM_API_KEY in this shell differs from the one T3 Code and new shells use"

@@ -83,6 +83,12 @@ endpoint there is exactly **one secret**, `LLM_API_KEY`. It lives in exactly **o
 | `LLM_CONTEXT_WINDOW` | optional, defaults to 128000 | `384000` |
 | `LLM_MAX_TOKENS` | optional, defaults to 32768 | `65536` |
 
+The installer creates the file with an empty placeholder line for every key (`LLM_API_KEY=`,
+`LLM_BASE_URL=`, …), so the usual order is: install, open the file, fill in the values after
+`=`, run `devenv --only t3code`. An empty value counts as unset, and a run lists every required
+key that is still empty. A file made by an older version of the installer, with the keys only
+commented, gets the missing placeholder lines appended on the next run.
+
 The format is one literal `KEY=VALUE` per line: no quotes, no `$`, no `#`. systemd and the shell
 loader read the file the same way. The real values for our endpoint are in the team's secret
 store, never in this repository.

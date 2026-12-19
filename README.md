@@ -177,10 +177,19 @@ What the installer **cannot** do for you, once per host:
 
 | what | where | needed by |
 |---|---|---|
-| **`LLM_API_KEY`** — the virtual key of the OpenAI-compatible gateway | `~/.config/t3code.env` (0600; created by the installer, commented) | OpenCode and Pi, in shells and under T3 Code |
+| **`LLM_API_KEY`** — the virtual key of the OpenAI-compatible gateway | `~/.config/t3code.env` (0600; the installer creates it with an empty `KEY=` line for each — fill in after `=`) | OpenCode and Pi, in shells and under T3 Code |
 | `LLM_BASE_URL`, `LLM_PROVIDER_ID`, `LLM_MODEL_ID` (optional: `…_NAME`, `LLM_CONTEXT_WINDOW`, `LLM_MAX_TOKENS`) | the same file | writing the OpenCode/Pi provider |
 | one login per agent | on the host: `claude auth login`, `codex login --device-auth`, `muse login`, `agy login --no-browser` | Claude, Codex, Muse Code, Antigravity |
 | `glab auth login`, `gh auth login`, `az login`, `gcloud auth login` | on the host | the forge and cloud CLIs |
+
+Install first, then fill in the placeholders and re-run the one module:
+
+```bash
+$EDITOR ~/.config/t3code.env              # LLM_API_KEY=…, LLM_BASE_URL=…, LLM_PROVIDER_ID=…, LLM_MODEL_ID=…
+devenv --only t3code                      # writes the OpenCode/Pi provider, checks the key
+```
+
+Or, to keep the key out of the editor and the shell history:
 
 ```bash
 read -rsp 'LLM API key: ' LLM_API_KEY && export LLM_API_KEY

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Literal $… in single quotes is the point of several cases below.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2086
 #
 # tests/unit/test_llmenv.sh — lib/llmenv.sh, ~/.bashrc.d/56-llm.sh and
 # modules/66-t3code.sh: the one owner-only file that holds the shared LLM key.
@@ -107,6 +107,28 @@ assert_eq 0 "$rc" 'a missing key is not a failure'
 assert_eq '600' "$(stat -c '%a' "$env_file" 2>/dev/null || echo none)" 'the key file is created 0600'
 assert_contains "$(cat "$sandbox/m1.log")" 'no LLM_API_KEY yet' 'and the missing key is reported'
 assert_no_file "$XDG_CONFIG_HOME/opencode/opencode.json" 'no provider is written without an endpoint'
+assert_eq 1 "$(grep -cx 'LLM_API_KEY=' "$env_file")" 'the new file has an empty LLM_API_KEY= placeholder to fill in'
+assert_eq 1 "$(grep -cx 'LLM_MODEL_ID=' "$env_file")" 'and one for every other key'
+assert_contains "$(cat "$sandbox/m1.log")" 'still to fill in' 'the run lists what is still empty'
+out=$(env -i HOME="$HOME" PATH=/usr/bin:/bin T3CODE_ENV_FILE="$env_file" \
+  sh -c '. "$1"; env | grep -c "^LLM_" || true' sh "$DEVENV_HOME/config/bashrc.d/56-llm.sh")
+assert_eq 0 "$out" 'an empty placeholder exports nothing'
+
+t_section 'placeholders — a file from the older, all-commented template'
+
+old_tpl="$sandbox/old-tpl.env"
+printf '#LLM_API_KEY=\n#LLM_BASE_URL=https://llm.example.com/v1\nLLM_MODEL_ID=kept\n' >"$old_tpl"
+chmod 0600 "$old_tpl"
+envfile_ensure_keys "$old_tpl" $LLMENV_KEYS >/dev/null 2>&1
+assert_eq 1 "$(grep -cx 'LLM_API_KEY=' "$old_tpl")" 'a key that was only commented gets a placeholder'
+assert_eq 1 "$(grep -c '^LLM_MODEL_ID=' "$old_tpl")" 'a key that was already set gets none'
+assert_eq 'kept' "$(envfile_get "$old_tpl" LLM_MODEL_ID)" 'and keeps its value'
+assert_eq '600' "$(stat -c '%a' "$old_tpl")" 'the file stays 0600'
+before=$(stat -c '%Y %i' "$old_tpl")
+envfile_ensure_keys "$old_tpl" $LLMENV_KEYS >/dev/null 2>&1
+assert_eq "$before" "$(stat -c '%Y %i' "$old_tpl")" 'a second pass changes nothing'
+envfile_set "$old_tpl" LLM_API_KEY "$KEY" >/dev/null 2>&1
+assert_eq 1 "$(grep -c '^LLM_API_KEY=' "$old_tpl")" 'seeding fills the placeholder in place, no second line'
 
 t_section 'modules/66-t3code.sh — key and endpoint from the environment'
 
