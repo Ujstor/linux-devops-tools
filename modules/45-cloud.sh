@@ -200,7 +200,12 @@ _cloud_glab() {
     return 0
   }
 
-  if cur=$(bin_version glab --version); then
+  # glab rewrites ~/.config/glab-cli/config.yml whenever it starts (seen with
+  # v1.140.0: a second run's `glab --version` changed it, archlinux pipeline of
+  # PR #14). Every glab this module runs gets a throwaway config directory.
+  local gcfg
+  gcfg=$(devenv_tmpdir 2>/dev/null) || gcfg=''
+  if cur=$(GLAB_CONFIG_DIR=${gcfg:-${GLAB_CONFIG_DIR:-}} bin_version glab --version); then
     if [ "${cur#v}" = "$ver" ]; then
       log_skip "glab is already $ver"
       return 0
@@ -227,7 +232,11 @@ _cloud_glab() {
       ;;
   esac
   # MUST-FIX C3: glab's form is `completion -s bash`.
-  comp_cache glab glab completion -s bash
+  if [ -n "$gcfg" ]; then
+    comp_cache glab env "GLAB_CONFIG_DIR=$gcfg" glab completion -s bash
+  else
+    comp_cache glab glab completion -s bash
+  fi
   return 0
 }
 

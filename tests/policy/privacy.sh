@@ -159,9 +159,14 @@ rule_internal_host() {
   # `go install gitlab.ops.<estate>.local/g/t@v1` both passed. Those are the two
   # shapes most likely to be pasted into this repository by accident, so the only
   # thing that may be excused now is a host that ENDS in a placeholder domain.
+  #
+  # One FILE name is excused as well: `/env.local`, a path component that is
+  # exactly that and nothing more (the provisioning pipeline's per-host key
+  # file, ~/.config/a2a/env.local — docs/t3code.md). It needs the leading `/`,
+  # so a dotted hostname such as gitlab.env.local still fires.
   scan internal-host \
     '(^|[^A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)*\.(local|lan|internal|intranet|corp|localdomain)([^A-Za-z0-9.-]|$)' \
-    'example\.(com|org|net|internal|intranet|local|lan|corp|localdomain)([^A-Za-z0-9.-]|$)|cluster\.local([^A-Za-z0-9.-]|$)|localhost\.localdomain|\$|(^|[^A-Za-z0-9])[A-Z][A-Z0-9_]+\.(local|lan|internal|intranet|corp|localdomain)'
+    'example\.(com|org|net|internal|intranet|local|lan|corp|localdomain)([^A-Za-z0-9.-]|$)|cluster\.local([^A-Za-z0-9.-]|$)|localhost\.localdomain|\$|(^|[^A-Za-z0-9])[A-Z][A-Z0-9_]+\.(local|lan|internal|intranet|corp|localdomain)|^/env\.local([^A-Za-z0-9.-]|$)'
 }
 
 rule_private_ip() {

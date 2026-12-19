@@ -392,6 +392,8 @@ devenv_version_env() {
 . "$DEVENV_HOME/lib/wsl.sh"
 # shellcheck source=lib/registry.sh
 . "$DEVENV_HOME/lib/registry.sh"
+# shellcheck source=lib/llmenv.sh
+. "$DEVENV_HOME/lib/llmenv.sh"
 
 # Load the pins unless the caller has already done it (bin/devenv does it first so
 # that `devenv version` can digest the file).

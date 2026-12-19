@@ -82,7 +82,7 @@ install_fragments() {
   # MUST-FIX S3: opt-in (DEVENV_PRUNE=1), marker-only, never 90-local.sh. The
   # keep-list carries 55-sso.sh so that pruning from a `minimal` run cannot
   # delete the fragment modules/38-auth-sso.sh installed.
-  bashrc_dropin_prune "${FRAGMENTS[@]}" 55-sso.sh
+  bashrc_dropin_prune "${FRAGMENTS[@]}" 55-sso.sh 56-llm.sh
 }
 
 # install_external_configs — every entry in the list that this module owns.
