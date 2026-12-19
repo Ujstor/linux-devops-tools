@@ -237,12 +237,30 @@ uv_tool_install() {
   # refuses ansible-core's entry points first and the metapackage's
   # ansible-community only on the next attempt. So retry while each attempt
   # retires something new — three is one more than any tool here needs.
-  local attempt=1
-  while [ "$rc" != 0 ] && [ "$attempt" -lt 3 ] && _uv_retire_conflicts "$out"; do
+  #
+  # A conflict uv can settle itself — the name is a link into uv's OWN tools
+  # directory, left by an earlier install of this or another uv tool — is
+  # status 2 from _uv_retire_conflicts, and the retry adds uv's --force, which
+  # relinks exactly those entry points (an ubuntu 26.04 box: every ansible-*
+  # link already pointed into ~/.local/share/uv/tools, so nothing could be
+  # retired and the iac module failed).
+  local attempt=1 rrc force=()
+  while [ "$rc" != 0 ] && [ "$attempt" -lt 3 ]; do
+    rrc=0
+    _uv_retire_conflicts "$out" || rrc=$?
+    case $rrc in
+      0) ;;
+      2)
+        [ ${#force[@]} -eq 0 ] || break
+        force=(--force)
+        log_info "uv tool install $spec — the conflicting entry points are uv's own links; relinking with --force"
+        ;;
+      *) break ;;
+    esac
     attempt=$((attempt + 1))
-    log_info "uv tool install $spec — again, with the old entry points out of the way"
+    [ "$rrc" = 0 ] && log_info "uv tool install $spec — again, with the old entry points out of the way"
     rc=0
-    out=$(run uv tool install "$spec" ${args[@]+"${args[@]}"} 2>&1) || rc=$?
+    out=$(run uv tool install "$spec" ${force[@]+"${force[@]}"} ${args[@]+"${args[@]}"} 2>&1) || rc=$?
     [ -z "$out" ] || printf '%s\n' "$out" >&2
   done
   if [ "$rc" != 0 ]; then
@@ -270,7 +288,8 @@ _uv_tool_has_bin() {
 #       error: Executables already exist: checkov, checkov.cmd (use `--force` to overwrite)
 #   It rolls the whole tool back. Each named file in uv's bin directory that is
 #   not a uv shim is retired. Returns 0 when every one was moved and a retry can
-#   succeed, 1 when uv's output names nothing or a file stayed.
+#   succeed, 2 when (also) a name is a link into uv's own tools directory — uv's
+#   --force relinks those — and 1 when uv's output names nothing or a file stayed.
 _uv_retire_conflicts() {
   local line names n f real
   local bindir=${UV_TOOL_BIN_DIR:-${XDG_BIN_HOME:-$HOME/.local/bin}}
@@ -279,14 +298,21 @@ _uv_retire_conflicts() {
   names=${line#*: }
   names=${names% (use}
   [ -n "$names" ] || return 1
+  local uvowned=0
   # shellcheck disable=SC2086  # deliberate word-splitting: uv's comma list
   for n in ${names//,/ }; do
     f=$bindir/$n
     [ -e "$f" ] || [ -L "$f" ] || continue
     real=$(readlink -f -- "$f" 2>/dev/null) || real=$f
-    case $real in "$tools"/*) return 1 ;; esac
+    case $real in
+      "$tools"/*)
+        uvowned=1
+        continue
+        ;;
+    esac
     fs_retire_file "$f" "uv installs its own $n" || return 1
   done
+  [ "$uvowned" = 0 ] || return 2
   return 0
 }
 

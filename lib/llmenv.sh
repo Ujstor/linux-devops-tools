@@ -87,6 +87,8 @@ envfile_get() {
   [ -r "$f" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line#"${line%%[![:space:]]*}"}
+    # A shell-style `export KEY=…` line (files meant to be sourced) reads the same.
+    line=${line#export }
     case $line in
       "$key="*)
         v=${line#"$key="}

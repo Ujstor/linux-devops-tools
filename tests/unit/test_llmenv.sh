@@ -48,6 +48,8 @@ assert_fail 'an empty value is refused' envfile_set "$f" LLM_MODEL_NAME ''
 assert_ok 'a space inside a value is fine' envfile_set "$f" LLM_MODEL_NAME 'Model 7B'
 assert_eq 'Model 7B' "$(envfile_get "$f" LLM_MODEL_NAME)" 'and reads back verbatim'
 
+printf 'export LLM_PROVIDER_NAME=exported\n' >>"$f"
+assert_eq 'exported' "$(envfile_get "$f" LLM_PROVIDER_NAME)" 'an `export KEY=` line reads the same'
 printf 'LLM_BASE_URL="https://llm.example.com/v1"\n' >>"$f"
 assert_eq 'https://llm.example.com/v1' "$(envfile_get "$f" LLM_BASE_URL)" 'one layer of quotes is removed'
 assert_fail 'an absent key is status 1' envfile_get "$f" LLM_NOPE
