@@ -28,6 +28,8 @@ _devenv_llm_load() {
   # shellcheck disable=SC3067
   [ -f "$1" ] && [ -r "$1" ] && [ -O "$1" ] || return 0
   while IFS= read -r _devenv_llm_line || [ -n "$_devenv_llm_line" ]; do
+    # A file meant to be sourced may say `export KEY=…`; it reads the same.
+    _devenv_llm_line=${_devenv_llm_line#export }
     case $_devenv_llm_line in
       LLM_API_KEY=* | LLM_BASE_URL=* | LLM_PROVIDER_ID=* | LLM_PROVIDER_NAME=* | \
         LLM_MODEL_ID=* | LLM_MODEL_NAME=* | LLM_CONTEXT_WINDOW=* | LLM_MAX_TOKENS=* | \

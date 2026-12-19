@@ -87,6 +87,8 @@ envfile_get() {
   [ -r "$f" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line#"${line%%[![:space:]]*}"}
+    # A shell-style `export KEY=…` line (files meant to be sourced) reads the same.
+    line=${line#export }
     case $line in
       "$key="*)
         v=${line#"$key="}
@@ -178,6 +180,46 @@ envfile_set() {
   fi
   log_success "set $key in $f"
   changed "set $key in $f"
+  return 0
+}
+
+# envfile_ensure_keys FILE KEY…
+#   Appends an empty `KEY=` placeholder for every KEY that has no line at all in
+#   FILE — commented example lines do not count — so a file created by an older
+#   template still shows every key to fill in. Never changes an existing line.
+#   Owner-only, atomic. Honours --dry-run. Returns 1 on a write failure.
+envfile_ensure_keys() {
+  local f=${1:?envfile_ensure_keys: FILE required} key line missing=() dir tmp
+  shift
+  [ -f "$f" ] || return 0
+  for key in "$@"; do
+    local found=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line#"${line%%[![:space:]]*}"}
+      line=${line#export }
+      case $line in "$key="*) found=1 && break ;; esac
+    done <"$f"
+    [ "$found" = 1 ] || missing+=("$key")
+  done
+  [ ${#missing[@]} -gt 0 ] || return 0
+  if is_dry_run; then
+    log_dryrun "add empty placeholder(s) to $f: ${missing[*]}"
+    changed "placeholders in $f"
+    return 0
+  fi
+  envfile_secure "$f" || return 1
+  dir=$(dirname -- "$f")
+  tmp=$(mktemp "$dir/.${f##*/}.XXXXXX") || return 1
+  if ! {
+    cat -- "$f"
+    printf '\n# Added by linux-devops-tools — fill in the values after =\n'
+    for key in "${missing[@]}"; do printf '%s=\n' "$key"; done
+  } >"$tmp" || ! chmod 0600 -- "$tmp" || ! mv -f -- "$tmp" "$f"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  log_info "added empty placeholder(s) to $f: ${missing[*]}"
+  changed "placeholders in $f"
   return 0
 }
 

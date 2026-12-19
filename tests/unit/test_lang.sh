@@ -154,14 +154,16 @@ case "$1 $2" in
 esac
 tool=$3
 shift 3
-own=$tool extra=''
+own=$tool extra='' force=0
 if [ "$tool" = ansible ]; then own=ansible-community; fi
 while [ $# -gt 0 ]; do
   if [ "$1" = --with-executables-from ] && [ "$2" = ansible-core ]; then
     extra='ansible ansible-playbook'
   fi
+  if [ "$1" = --force ]; then force=1; fi
   shift
 done
+echo "install $tool force=$force" >>"$UVLIST.calls"
 bins="$own $extra"
 # Like uv: the --with-executables-from package's conflicts are reported first,
 # the tool's own only on the next attempt.
@@ -169,7 +171,7 @@ for group in "$extra" "$own"; do
   clash=()
   for b in $group; do
     f=$UVBIN/$b
-    if [ -e "$f" ] && [ "$(readlink -f "$f")" != "$UVTOOLS/$tool/bin/$b" ]; then clash+=("$b"); fi
+    if [ "$force" = 0 ] && [ -e "$f" ] && [ "$(readlink -f "$f")" != "$UVTOOLS/$tool/bin/$b" ]; then clash+=("$b"); fi
   done
   if [ ${#clash[@]} -eq 1 ]; then
     echo "error: Executable already exists: ${clash[0]} (use \`--force\` to overwrite)" >&2
@@ -230,6 +232,26 @@ assert_eq 'uv-ansible' "$("$UVBIN/ansible")" 'and so is ansible'
 DEVENV_CHANGED_LAST=0
 uv_tool_install ansible --expect-bin ansible-playbook --with-executables-from ansible-core >/dev/null 2>&1
 assert_eq '0' "$DEVENV_CHANGED_LAST" 'a second run changes nothing'
+
+# The ubuntu 26.04 box: every conflicting name was already a link into uv's
+# own tools directory (here: a separate ansible-core tool). Nothing can be
+# retired; uv's --force relinks them, and nothing outside uv is touched.
+: >"$UVLIST"
+rm -f "$UVBIN"/ansible*
+mkdir -p "$UVTOOLS/ansible-core/bin"
+for b in ansible ansible-playbook; do
+  printf '#!/bin/sh\necho core-%s\n' "$b" >"$UVTOOLS/ansible-core/bin/$b"
+  chmod 0755 "$UVTOOLS/ansible-core/bin/$b"
+  ln -sfn "$UVTOOLS/ansible-core/bin/$b" "$UVBIN/$b"
+done
+: >"$UVLIST.calls"
+rc=0
+uv_tool_install ansible --expect-bin ansible-playbook --with-executables-from ansible-core >/dev/null 2>&1 || rc=$?
+assert_eq 0 "$rc" "uv-owned links in the way are relinked, not a failure"
+assert_eq 'uv-ansible-playbook' "$("$UVBIN/ansible-playbook")" 'ansible-playbook is now the ansible tool'"'"'s'
+assert_eq 'install ansible force=0
+install ansible force=1' "$(cat "$UVLIST.calls")" 'with exactly one --force retry'
+assert_no_file "$retired/ansible-playbook.1" 'and nothing was moved to retired-bin for it'
 
 pip_script yamllint
 rc=0

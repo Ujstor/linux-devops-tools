@@ -312,6 +312,15 @@ install_agy() {
       log_error "the Antigravity CLI installer failed"
       return 1
     }
+  # Its closing "installed successfully at …" line comes from `agy install` and
+  # names the throwaway HOME. What counts is the binary --dir put in place.
+  if ! is_dry_run; then
+    if [ ! -x "$LOCAL_BIN/agy" ]; then
+      log_error "the Antigravity installer reported success, but $LOCAL_BIN/agy is not there"
+      return 1
+    fi
+    log_success "agy is at $LOCAL_BIN/agy (the installer's own message names its throwaway HOME)"
+  fi
   changed "antigravity cli (agy)"
   return 0
 }
