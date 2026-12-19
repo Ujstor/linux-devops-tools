@@ -339,12 +339,20 @@ and the tool installed again — see [migration §5.6](migration.md#56-two-of-ev
 |---|---|---|---|
 | Claude Code | the vendor's native installer | `CLAUDE_CODE_CHANNEL` | **base** — in `devops` and `full` |
 | opencode | the vendor's installer script | `OPENCODE_VERSION` | **base** — in `devops` and `full` |
+| Codex | OpenAI's native installer | `CODEX_VERSION` | **base** — in `devops` and `full` |
+| Pi | npm, into nvm's node, plus a `~/.local/bin/pi` launcher | `PI_VERSION` | **base** — in `devops` and `full` |
+| Muse Code | Meta's installer | — | **base** — in `devops` and `full` |
+| Antigravity (`agy`) | Google's installer, run with a throwaway `HOME` so it edits no profile of yours | — | **base** — in `devops` and `full` |
 | crush | go | `CRUSH_VERSION` | `ai` profile, or `INSTALL_AI_AGENTS=1` |
 
-Claude Code and opencode are installed **if absent** and then left alone — each has its own
-updater (`claude update`, `opencode upgrade`), and this repository never runs either. Neither is
-installed through npm. A failed install of either fails the `ai` module; the other is still
-attempted.
+These six are the [T3 Code](t3code.md) provider set. Claude Code, Codex, opencode, Muse Code and
+Antigravity are installed **if absent** and then left alone — each has its own updater
+(`claude update`, `opencode upgrade`; codex, muse and agy update in the background), and this
+repository never runs one. Pi is an npm package, so it is version-gated instead: a box below
+`PI_VERSION` is moved up to it on the next run. Only Pi comes from npm. A failed install of any
+of them fails the `ai` module; the others are still attempted. No vendor installer is allowed
+to edit a dotfile: each either skips its PATH step because `~/.local/bin` is already on PATH,
+takes a flag, or runs against a throwaway `HOME`.
 
 opencode's CLI settings come from `config/opencode/cli.json`: `"mouse": false`, so drags and the
 mouse wheel reach tmux-config's OpenCode scroll mode instead of opencode's own mouse capture, and

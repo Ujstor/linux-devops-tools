@@ -54,10 +54,10 @@ A profile is a plain list of module names in `profiles/*.list`. Pick one with `-
 | profile | what you get |
 |---|---|
 | `minimal` | preflight, base packages, shell, git, Go, Python, WSL fixes, summary — a jump host where you only want the shell to feel right |
-| **`devops`** *(default)* | `minimal` + Rust, Node, containers, Kubernetes, the kubectl/krew roster, k9s config, auth/SSO, IaC, cloud CLIs, editors (with the tree-sitter CLI), Claude Code and opencode, doctor |
+| **`devops`** *(default)* | `minimal` + Rust, Node, containers, Kubernetes, the kubectl/krew roster, k9s config, auth/SSO, IaC, cloud CLIs, editors (with the tree-sitter CLI), the six T3 Code agent CLIs and the [T3 Code host](docs/t3code.md) setup, doctor |
 | `full` | `devops` + repo-dev tooling, Yazi's preview stack, a Homebrew audit — and turns on `KREW_EXTRAS`, `INSTALL_PACKER`, `INSTALL_EXTRAS` |
 | `ci` | everything a container can actually do: dotfiles, apt repos, release binaries. No docker daemon, no systemd, no interactive login helpers |
-| `ai` | the opt-in AI agent CLI (crush). Claude Code and opencode are **not** here — they are base installs in `devops` |
+| `ai` | the agent CLIs and the T3 Code host setup alone, plus the opt-in crush. The agents are base installs in `devops` too |
 | `private` | internal tooling from a private git forge, entirely env-driven. Silently skips when the variables are unset |
 | `personal` | the owner's own odds and ends |
 
@@ -92,7 +92,7 @@ skip are in [docs/tools.md](docs/tools.md#per-family-sources).
 | **Helm repositories** | 34 chart repositories added by default — argo, cilium, jetstack, prometheus, rook-release, gitlab, harbor and the rest are listed in [docs/tools.md](docs/tools.md#helm-chart-repositories) |
 | **IaC** | [Terraform](https://github.com/hashicorp/terraform), [TFLint](https://github.com/terraform-linters/tflint), [terraform-docs](https://github.com/terraform-docs/terraform-docs), [OpenBao](https://github.com/openbao/openbao) (`bao`) |
 | **Cloud** | [Azure CLI](https://github.com/Azure/azure-cli), [Google Cloud CLI](https://cloud.google.com/sdk) (`gcloud`), [hcloud](https://github.com/hetznercloud/cli) |
-| **AI agents** | [Claude Code](https://github.com/anthropics/claude-code), [opencode](https://github.com/anomalyco/opencode) |
+| **AI agents** | every [T3 Code](https://t3.codes) provider: [Claude Code](https://github.com/anthropics/claude-code), [Codex](https://github.com/openai/codex), [opencode](https://github.com/anomalyco/opencode), [Pi](https://pi.dev), [Muse Code](https://dev.meta.ai/docs/muse-code), [Antigravity](https://antigravity.google) (`agy`) — plus the [T3 Code host](docs/t3code.md) setup: one owner-only `LLM_API_KEY` file shared by your shells and `t3code.service`, and the OpenCode/Pi provider |
 | **Browser-less login** | this repository's own `open-url`, `clip`, `clip-paste`, `sso-login`, `sso-kubeconfig-add` and `web`, plus the `xdg-open`/`pbcopy` shims — [docs/sso.md](docs/sso.md) |
 | **WSL only** | [wslu](https://github.com/wslutilities/wslu) |
 
@@ -157,6 +157,34 @@ the installer **skips with a reason** instead of silently installing nothing. Th
 CI job. `armhf`, `i386`, `ppc64el`, `riscv64` and `s390x` are detected and mapped, and nearly
 everything with a release binary will skip; the shell layer still works.
 
+## T3 Code hosts and the keys you provide
+
+Every `devops` box is ready to be a [T3 Code](https://t3.codes) host: in the desktop app,
+**Settings → Environments → Add environment → SSH**, `user@host`, with your SSH key. T3 Code
+fetches its own runtime; nothing else is installed for it and no port is opened. The full guide
+is [docs/t3code.md](docs/t3code.md).
+
+What the installer **cannot** do for you, once per host:
+
+| what | where | needed by |
+|---|---|---|
+| **`LLM_API_KEY`** — the virtual key of the OpenAI-compatible gateway | `~/.config/t3code.env` (0600; created by the installer, commented) | OpenCode and Pi, in shells and under T3 Code |
+| `LLM_BASE_URL`, `LLM_PROVIDER_ID`, `LLM_MODEL_ID` (optional: `…_NAME`, `LLM_CONTEXT_WINDOW`, `LLM_MAX_TOKENS`) | the same file | writing the OpenCode/Pi provider |
+| one login per agent | on the host: `claude auth login`, `codex login --device-auth`, `muse login`, `agy login --no-browser` | Claude, Codex, Muse Code, Antigravity |
+| `glab auth login`, `gh auth login`, `az login`, `gcloud auth login` | on the host | the forge and cloud CLIs |
+
+```bash
+read -rsp 'LLM API key: ' LLM_API_KEY && export LLM_API_KEY
+LLM_BASE_URL=https://llm.example.com/v1 LLM_PROVIDER_ID=my-llm LLM_MODEL_ID=default \
+  devenv --only t3code
+unset LLM_API_KEY
+systemctl --user restart t3code.service   # only if it was running; ends its sessions
+```
+
+The real endpoint and model values are in the team's secret store, never in this public
+repository. On a host our provisioning pipeline configured, its per-host
+`~/.config/a2a/env.local` key is preferred, and its `opencode.json` is left alone.
+
 ## What it changes on your machine
 
 * **`~/.bashrc`** — one marker-fenced block that sources `~/.bashrc.d/00-init.bash`. A symlinked
@@ -184,6 +212,11 @@ everything with a release binary will skip; the shell layer still works.
   its key in `/etc/pki/rpm-gpg/`, imported explicitly with `rpm --import`. Arch gets none.
 * **`/usr/local/bin`, `/usr/local/go`** — release binaries and the Go toolchain. Shared, so
   `uninstall` lists them instead of removing them.
+* **`~/.config/t3code.env`** — the shared `LLM_*` settings and the one `LLM_API_KEY`, 0600 from
+  creation, seeded once and then yours. Beside it: `~/.profile` gets one managed block (login-shell
+  PATH and the `LLM_*` keys), `~/.config/systemd/user/t3code.service.d/` one drop-in, and
+  OpenCode's and Pi's configs get the provider only where it is missing — see
+  [docs/t3code.md](docs/t3code.md).
 * **`~/.local/state/devops-env/`** — a manifest with a digest per installed file. That is what
   makes `devenv uninstall` honest: a file you edited afterwards is kept and reported, not deleted.
 
@@ -198,6 +231,7 @@ will never do to your machine: [docs/safety.md](docs/safety.md).
 | [docs/configuration.md](docs/configuration.md) | `versions.env`, feature gates, `DEVENV_*`, `~/.config/devops-env/`, the `bashrc.d` fragment model |
 | [docs/modules.md](docs/modules.md) | every module: number, profiles, gates, what it does |
 | [docs/tools.md](docs/tools.md) | the tool catalog: what is installed, by which module, from where on each family — and what was deliberately left out |
+| [docs/t3code.md](docs/t3code.md) | T3 Code hosts: connecting over SSH, the six providers and their logins, the one `LLM_API_KEY` file, OpenCode/Pi provider, LiteLLM session ids, pipeline precedence |
 | [docs/sso.md](docs/sso.md) | logging in from a box with no browser: host modes, the callback problem, the `ssh -L` table, Keycloak→kubectl, Azure/AKS, GitHub, GitLab, Argo CD, OpenBao |
 | [docs/keycloak-client.md](docs/keycloak-client.md) | the identity-provider side: client settings, redirect URIs, the `groups` mapper, API-server flags |
 | [docs/safety.md](docs/safety.md) | the rules this repository holds itself to, and what it will never do |
