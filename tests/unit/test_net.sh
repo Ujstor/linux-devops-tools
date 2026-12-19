@@ -220,6 +220,16 @@ assert_eq '' "$(cat "$CALLS")" 'dnf: rpm already has {version}-<release> — no 
 INSTALLED='1.2.2-1'
 DEVENV_DRY_RUN=1 tool_release 2>/dev/null
 assert_eq '' "$(cat "$CALLS")" 'an upgrade under --dry-run downloads and installs nothing'
+: >"$CALLS"
+OS_PKG_MGR=apt PUBLISHED="$GH/tool_1.2.3_linux_amd64.deb" INSTALLED='1.10.0-1'
+tool_release 2>/dev/null
+assert_eq '' "$(cat "$CALLS")" 'apt: a NEWER installed package is never downgraded to the pin'
+OS_PKG_MGR=dnf INSTALLED='2:1.3.0-1'
+tool_release 2>/dev/null
+assert_eq '' "$(cat "$CALLS")" 'dnf: nor one with an epoch'
+OS_PKG_MGR=apt INSTALLED='1.2.2-1'
+tool_release 2>/dev/null
+assert_contains "$(cat "$CALLS")" 'pkg_install_local v1.2.3.tool_1.2.3_linux_amd64.deb' 'an OLDER one is still upgraded'
 INSTALLED=''
 
 t_section '--base-url: a release that does not live on GitHub'

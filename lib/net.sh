@@ -760,6 +760,15 @@ pkg_release_install() {
         return 0
         ;;
     esac
+    # Never a downgrade. A package NEWER than the pin (a newer run of this repo,
+    # or the user's own upgrade) used to reach `apt-get install ./pkg.deb`, which
+    # refuses a downgrade under -y and failed the whole module (kubecolor 0.7.1
+    # over a newer one on ubuntu 26.04). The pin is a floor, not a ceiling.
+    if [ -n "$installed" ] && version_ge "${installed#*:}" "$ver"; then
+      log_skip "$pkg is already ${installed#*:} — newer than the $ver pin, not downgraded"
+      _net_pkg_retire_shadows "$bin"
+      return 0
+    fi
 
     asset=$(expand_asset "$pattern" "$tag") || return 1
     url="$base/$asset"
