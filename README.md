@@ -11,12 +11,21 @@ nothing, and `--dry-run` is a true no-op.
 
 ## Install
 
+The full workstation — everything in `devops` plus repo-dev tooling, Yazi's preview stack and
+the optional extras:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ujstor/linux-devops-tools/main/install.sh | bash -s -- --profile full
+```
+
+Or just the default `devops` profile:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Ujstor/linux-devops-tools/main/install.sh | bash
 ```
 
-That clones the repository to `~/.local/share/linux-devops-tools` and runs the default `devops`
-profile. Nothing is installed system-wide until a module that needs root actually runs, and it
+Either clones the repository to `~/.local/share/linux-devops-tools` (or refreshes the copy already
+there) and runs the profile. Nothing is installed system-wide until a module that needs root actually runs, and it
 asks then — never up front.
 
 It also installs all three config repos — [nvim-config](https://github.com/Ujstor/nvim-config),

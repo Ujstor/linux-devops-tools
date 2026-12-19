@@ -293,6 +293,47 @@ update_git() {
   return 0
 }
 
+# refresh_tarball DEST — bring a tarball install up to $DEVENV_REF.
+#   A tarball install has no history to fast-forward, and it used to be left
+#   exactly as it was, with a hint: `curl | bash` then ran months-old modules
+#   against a box that asked for the current ones. Now it is replaced — by a git
+#   clone when git is available (so the next refresh is a fast-forward), else by
+#   a fresh tarball. The old copy is moved aside first and put back if the
+#   download fails, so a failed refresh still runs what was there. The checkout
+#   holds code only; configuration lives in ~/.config and is not touched.
+refresh_tarball() {
+  local dest=$1 old
+  if [ "$_no_update" = 1 ]; then
+    say "--no-update: keeping the tarball install in $dest as it is"
+    return 0
+  fi
+  if [ "$_dry_run" = 1 ]; then
+    say "--dry-run: not refreshing the tarball install in $dest"
+    return 0
+  fi
+  old="$dest.old.$$"
+  mv -- "$dest" "$old" || {
+    warn "cannot move $dest aside — running the install you already have"
+    return 0
+  }
+  # A subshell, because fetch_* die on failure: a failed download must not end
+  # this script before the old copy is back in place.
+  # The EXIT trap is not inherited by a subshell, so it is set again inside:
+  # a die there must still remove its own scratch directory.
+  if (
+    trap cleanup EXIT
+    if have git; then fetch_git "$dest"; else fetch_tarball "$dest"; fi
+  ); then
+    rm -rf -- "$old"
+    say "refreshed the tarball install in $dest to $DEVENV_REF"
+  else
+    rm -rf -- "$dest"
+    mv -- "$old" "$dest" || die "could not restore $dest from $old"
+    warn "could not refresh $dest — running the install you already have"
+  fi
+  return 0
+}
+
 # ensure_checkout — leaves a usable checkout at $DEVENV_HOME, or dies trying.
 ensure_checkout() {
   assert_writable_dest "$DEVENV_HOME"
@@ -300,7 +341,7 @@ ensure_checkout() {
     if [ -d "$DEVENV_HOME/.git" ] && have git; then
       update_git "$DEVENV_HOME"
     elif [ -f "$DEVENV_HOME/.tarball-install" ]; then
-      say "$DEVENV_HOME came from a tarball; refresh it with: devenv update"
+      refresh_tarball "$DEVENV_HOME"
     else
       say "using the checkout already in $DEVENV_HOME"
     fi

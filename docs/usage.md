@@ -83,6 +83,15 @@ re-execs the **new** `bin/devenv` after the fast-forward, so an update that chan
 takes effect in the same invocation. A tarball install (no `.git`) is updated by re-downloading;
 a directory that is neither is left alone with a warning, and the plan is replayed anyway.
 
+Re-running the one-liner (`curl … | bash`) updates the checkout the same way before it runs: a
+git clone is fast-forwarded, and a tarball install is **replaced** — by a git clone when git is
+available now, so the next update is a fast-forward, else by a fresh tarball. The old copy is
+moved aside first and put back if the download fails. `--no-update` keeps whatever is there.
+(Before this, a tarball install was left as it was, so the one-liner ran months-old modules.)
+
+A package installed from a release asset is never downgraded: when the installed version is
+already newer than its pin in `versions.env`, it is reported and kept.
+
 The layers that drift fastest have their own refresh paths, all idempotent:
 
 ```bash
