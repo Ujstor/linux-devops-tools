@@ -32,8 +32,19 @@ check(handler(req({ metadata: { session_id: "mine" } }), ctx("sess-A")) === unde
 check(handler(req(), ctx("sess-A", "someone-else")) === undefined, "pi: another provider is untouched");
 check(handler(req(), ctx("sess-A", "example", "anthropic-messages")) === undefined,
   "pi: another API on the same provider is untouched");
-check(handler({ payload: { model: "other-model" } }, ctx("sess-A")) === undefined,
-  "pi: another model is untouched");
+check(handler({ payload: { model: "second-model" } }, ctx("sess-A"))?.metadata?.session_id === "sess-A",
+  "pi: every model of the provider gets the id, not only LLM_MODEL_ID");
+{
+  const saved = process.env.LLM_MODEL_ID;
+  delete process.env.LLM_MODEL_ID;
+  check(handler(req(), ctx("sess-A"))?.metadata?.session_id === "sess-A",
+    "pi: LLM_MODEL_ID is not needed, LLM_PROVIDER_ID is enough");
+  const savedProv = process.env.LLM_PROVIDER_ID;
+  delete process.env.LLM_PROVIDER_ID;
+  check(handler(req(), ctx("sess-A")) === undefined, "pi: no LLM_PROVIDER_ID, no change");
+  process.env.LLM_PROVIDER_ID = savedProv;
+  process.env.LLM_MODEL_ID = saved;
+}
 
 // --- OpenCode: session.hook("http.request") --------------------------------
 const oc = (await import(pathToFileURL(ocPath).href)).default;

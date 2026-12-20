@@ -3,7 +3,7 @@
 #
 # Exports the LLM_* keys of ~/.config/t3code.env (T3CODE_ENV_FILE overrides it):
 # the one owner-only file that also feeds t3code.service through its systemd
-# drop-in. OpenCode reads {env:LLM_API_KEY}, Pi reads "LLM_API_KEY", so a key set
+# drop-in. OpenCode reads {env:LLM_API_KEY}, Pi reads "$LLM_API_KEY", so a key set
 # there works in a terminal and under T3 Code alike.
 #
 # POSIX sh on purpose: ~/.profile's managed block sources this same file, so a

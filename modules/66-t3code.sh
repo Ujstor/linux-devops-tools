@@ -32,13 +32,15 @@
 #
 #   3. The provider in OpenCode and Pi, referencing the key by name:
 #        ~/.config/opencode/opencode.json   "apiKey": "{env:LLM_API_KEY}"
-#        ~/.pi/agent/models.json            "apiKey": "LLM_API_KEY"
+#        ~/.pi/agent/models.json            "apiKey": "$LLM_API_KEY"
 #        ~/.pi/agent/settings.json          defaultProvider / defaultModel
 #      Written only when LLM_BASE_URL, LLM_PROVIDER_ID and LLM_MODEL_ID are known
 #      (from the file or Pi's existing config). An existing config is never
 #      replaced: a missing provider is added, a missing default is filled in, and
-#      a literal key in Pi's models.json is swapped for the variable name ONLY
-#      when it equals the key in the file — so the swap cannot break it.
+#      a literal key in Pi's models.json is swapped for the variable reference
+#      ONLY when it equals the key in the file — so the swap cannot break it.
+#      The bare "LLM_API_KEY" older releases wrote is a literal since Pi 0.77, so
+#      it is rewritten to "$LLM_API_KEY" too.
 #
 # It NEVER restarts t3code.service — that would end every live session — and it
 # never runs a login. Both are printed as next steps. No value of the key is ever
@@ -47,14 +49,18 @@
 #
 # PRECEDENCE. A host the provisioning pipeline configures carries its own
 # owner-only per-host file, ~/.config/a2a/env.local (LLM_API_KEY, LLM_API_BASE;
-# T3CODE_MANAGED_ENV_FILE overrides the path), and the pipeline owns that host's
-# opencode.json. Where that file exists it is PREFERRED: the shells and the
-# drop-in load it after ours so its key and base URL win, its key is never
-# copied into ours, and opencode.json is not touched (the pipeline rewrites it
-# byte-exact, so a merge here would only make the two fight). Pi, which the
-# pipeline does not configure, still gets the provider and reads the pipeline's
-# key through LLM_API_KEY. Everywhere else, this module's file and templates are
-# the configuration.
+# T3CODE_MANAGED_ENV_FILE overrides the path). Each value it has is PREFERRED:
+# the shells and the drop-in load it after ours, so its key and base URL win.
+# When it holds an LLM_API_KEY the host is pipeline-configured
+# (llmenv_pipeline_configured): that key is never copied into ours, and the
+# pipeline owns opencode.json, which is then not touched (the pipeline rewrites
+# it byte-exact, so a merge here would only make the two fight). A file WITHOUT
+# a key configures nothing here. Pi's models.json and settings.json are the
+# pipeline's only where it left its marker, ~/.config/a2a/pi.managed
+# (llmenv_pi_marker; T3CODE_PI_MANAGED_MARKER overrides the path): then neither
+# is written, nor read for seeding. Without the marker Pi gets this module's
+# provider and reads whichever key wins through $LLM_API_KEY. Everywhere else,
+# this module's file and templates are the configuration.
 #
 # Everything is env-driven: no endpoint, provider or model name of any real
 # estate is in this repository (tests/policy/privacy.sh).
@@ -64,6 +70,7 @@ source "${DEVENV_HOME:?}/lib/common.sh"
 
 T3_ENV_FILE=$(llmenv_file)
 T3_MANAGED_FILE=$(llmenv_managed_file)
+T3_PI_MARKER=$(llmenv_pi_marker)
 T3_UNIT=t3code.service
 T3_DROPIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$T3_UNIT.d"
 T3_DROPIN="$T3_DROPIN_DIR/50-$DEVENV_TAG-llm.conf"
@@ -151,9 +158,15 @@ _t3_eff() {
   return 0
 }
 
-# _t3_pipeline_key   (private) — 0 when the pipeline's file provides the key.
+# _t3_pipeline_key   (private) — 0 when the pipeline's file provides the key,
+#   i.e. the host is pipeline-configured (llmenv_pipeline_configured).
 _t3_pipeline_key() {
-  envfile_get "$T3_MANAGED_FILE" LLM_API_KEY >/dev/null 2>&1
+  llmenv_pipeline_configured
+}
+
+# _t3_pi_managed   (private) — 0 when the pipeline owns Pi's config here.
+_t3_pi_managed() {
+  [ -e "$T3_PI_MARKER" ]
 }
 
 # _t3_seed KEY VALUE WHERE   (private)
@@ -196,9 +209,15 @@ setup_env_file() {
   # shellcheck disable=SC2086  # deliberate word-splitting: a list of key names
   envfile_ensure_keys "$T3_ENV_FILE" $LLMENV_KEYS || log_warn "could not add placeholders to $T3_ENV_FILE"
 
-  if [ -f "$T3_MANAGED_FILE" ]; then
-    log_info "$T3_MANAGED_FILE exists: this host is configured by the provisioning pipeline,"
+  if _t3_pipeline_key; then
+    log_info "$T3_MANAGED_FILE has an LLM_API_KEY: this host is configured by the provisioning pipeline,"
     log_info "  and its LLM_API_KEY / LLM_API_BASE are preferred over $T3_ENV_FILE"
+  elif [ -f "$T3_MANAGED_FILE" ]; then
+    log_info "$T3_MANAGED_FILE has no LLM_API_KEY: not a pipeline-configured LLM host,"
+    log_info "  so the key in $T3_ENV_FILE is used and $OPENCODE_CONFIG is managed here"
+  fi
+  if _t3_pi_managed; then
+    log_info "$T3_PI_MARKER exists: Pi's config on this host is the provisioning pipeline's"
   fi
 
   local k
@@ -211,9 +230,10 @@ setup_env_file() {
   # Pi already configured by hand, and the file names no provider yet? Then Pi's
   # default provider describes the endpoint — taken over once, on that first
   # run only, so a later run never copies back what this module wrote itself.
+  # Not where Pi's config is the pipeline's: nothing of it is ours to take over.
   local prov from_pi=0
   prov=$(_t3_get LLM_PROVIDER_ID)
-  if [ -z "$prov" ]; then
+  if [ -z "$prov" ] && ! _t3_pi_managed; then
     prov=$(_t3_pi_value "$PI_SETTINGS" '.defaultProvider')
     from_pi=1
   fi
@@ -234,7 +254,8 @@ setup_env_file() {
   fi
   # A literal key in Pi's file becomes the file's key — moved, not copied: the
   # Pi side is switched to the variable name by setup_pi.
-  if [ -n "$prov" ] && [ -f "$PI_MODELS" ] && [ -z "$(_t3_get LLM_API_KEY)" ] && ! _t3_pipeline_key; then
+  if [ -n "$prov" ] && [ -f "$PI_MODELS" ] && [ -z "$(_t3_get LLM_API_KEY)" ] && ! _t3_pipeline_key \
+    && ! _t3_pi_managed; then
     local lit
     # shellcheck disable=SC2016  # a jq program: $prov is jq's, not the shell's
     lit=$(_t3_pi_value "$PI_MODELS" '.providers[$prov].apiKey' "$prov")
@@ -271,11 +292,13 @@ _get_or() {
 }
 
 # _t3_is_literal_key VALUE   (private)
-#   0 when VALUE is a key itself and not one of Pi's indirections: a variable
-#   NAME (UPPER_CASE) or a `!command`.
+#   0 when VALUE looks like a key itself: not one of Pi's indirections (a
+#   `$NAME` / `${NAME}` reference or a `!command`), and not a bare UPPER_CASE
+#   variable name. Pi before 0.77 read a bare name as a variable; 0.77 and later
+#   send it as a literal, but it is still not a key worth moving into the file.
 _t3_is_literal_key() {
   case $1 in
-    '!'*) return 1 ;;
+    '!'* | '$'*) return 1 ;;
   esac
   [[ $1 =~ ^[A-Z_][A-Z0-9_]*$ ]] && return 1
   return 0
@@ -397,7 +420,8 @@ _t3_opencode_major() {
 
 # setup_session_plugins
 #   The two LiteLLM session-id plugins, both no-ops for every provider but the
-#   shared one (they read LLM_PROVIDER_ID / LLM_MODEL_ID at runtime):
+#   shared one (they read LLM_PROVIDER_ID at runtime). The Pi extension is ours
+#   even where the pipeline owns Pi's models.json: it is a file of its own.
 #     ~/.pi/agent/extensions/litellm-session.ts      metadata.session_id
 #     ~/.config/opencode/litellm-session/            x-litellm-session-id header
 #   The OpenCode one uses the 2.x plugin API, so it is installed — and listed in
@@ -433,7 +457,7 @@ setup_session_plugins() {
 #   from the environment.
 setup_opencode() {
   local want out
-  if [ -f "$T3_MANAGED_FILE" ]; then
+  if _t3_pipeline_key; then
     log_skip "$OPENCODE_CONFIG is owned by the provisioning pipeline on this host — not touched"
     return 0
   fi
@@ -472,12 +496,18 @@ setup_opencode() {
 
 # setup_pi
 #   models.json: absent -> the template; present -> the provider added if it is
-#   missing, and a literal apiKey EQUAL to the file's key swapped for the name
-#   LLM_API_KEY (Pi resolves a name to the variable). A literal that differs is
-#   left and reported — it may be a different key on purpose.
-#   settings.json: defaultProvider / defaultModel filled in only when unset.
+#   missing, and a literal apiKey EQUAL to the file's key swapped for the
+#   reference "$LLM_API_KEY" (Pi interpolates `$NAME`). So is the bare
+#   "LLM_API_KEY" older releases wrote, which Pi 0.77+ sends as a literal. A
+#   literal that differs is left and reported — it may be a different key on
+#   purpose. settings.json: defaultProvider / defaultModel filled in only when
+#   unset. Neither file is touched where the pipeline's Pi marker exists.
 setup_pi() {
   local prov out key cur
+  if _t3_pi_managed; then
+    log_skip "$PI_MODELS and $PI_SETTINGS are owned by the provisioning pipeline on this host ($T3_PI_MARKER) — not touched"
+    return 0
+  fi
   prov=$(_t3_eff LLM_PROVIDER_ID)
   key=$(_t3_eff LLM_API_KEY)
   out=$(devenv_tmpfile) || return 0
@@ -497,19 +527,25 @@ setup_pi() {
     # user can read in /proc while it runs).
     if ! T3_KEY="$key" jq --slurpfile want "$want" --arg prov "$prov" '
         .providers = ($want[0].providers + (.providers // {}))
-        | if (env.T3_KEY // "") != "" and .providers[$prov].apiKey == env.T3_KEY
-          then .providers[$prov].apiKey = "LLM_API_KEY" else . end' \
+        | if .providers[$prov].apiKey == "LLM_API_KEY"
+            or ((env.T3_KEY // "") != "" and .providers[$prov].apiKey == env.T3_KEY)
+          then .providers[$prov].apiKey = "$LLM_API_KEY" else . end' \
       "$PI_MODELS" >"$out"; then
       log_warn "could not merge the provider into $PI_MODELS"
       return 0
     fi
-    if [ -n "$cur" ] && _t3_is_literal_key "$cur"; then
+    if [ "$cur" = LLM_API_KEY ]; then
+      log_info "Pi's $prov provider: the bare name LLM_API_KEY (a literal since Pi 0.77) is now \"\$LLM_API_KEY\""
+    elif [ -n "$cur" ] && _t3_is_literal_key "$cur"; then
       if [ -n "$key" ] && [ "$cur" = "$key" ]; then
-        log_info "Pi's $prov provider now reads LLM_API_KEY instead of a literal key"
+        log_info "Pi's $prov provider now reads \$LLM_API_KEY instead of a literal key"
       else
         log_warn "$PI_MODELS has a literal apiKey for $prov that is not the shared LLM_API_KEY —"
-        log_warn "  left as it is. Set it to \"LLM_API_KEY\" to use the shared key."
+        log_warn "  left as it is. Set it to \"\$LLM_API_KEY\" to use the shared key."
       fi
+    elif [[ $cur =~ ^[A-Z_][A-Z0-9_]*$ ]]; then
+      log_warn "$PI_MODELS: $prov's apiKey is the bare name $cur, which Pi 0.77+ sends as a literal —"
+      log_warn "  left as it is. Set it to \"\$$cur\" to read the variable."
     fi
     _t3_write_private "$PI_MODELS" <"$out" || log_warn "could not write $PI_MODELS"
   else
