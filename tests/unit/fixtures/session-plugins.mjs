@@ -63,6 +63,8 @@ check(send("ses-2") === "ses-2", "opencode: a different session gets a different
 check(send("ses-1", "example", "default", { "x-litellm-session-id": "mine" }) === "mine",
   "opencode: an existing header is kept");
 check(send("ses-1", "someone-else") === null, "opencode: another provider is untouched");
+check(send("ses-1", "example", "second-model") === "ses-1",
+  "opencode: every model of the provider gets the header, not only LLM_MODEL_ID");
 dispose();
 check(disposed, "opencode: the hook is disposed on teardown");
 
