@@ -140,7 +140,8 @@ assert_eq "$KEY" "$(envfile_get "$env_file" LLM_API_KEY)" 'the key is seeded int
 oc="$XDG_CONFIG_HOME/opencode/opencode.json"
 assert_eq '{env:LLM_API_KEY}' "$(jq -r '.providers.example.settings.apiKey' "$oc")" 'OpenCode names the variable'
 assert_eq 'example/default' "$(jq -r '.model' "$oc")" 'and defaults to the model'
-assert_eq 'LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$HOME/.pi/agent/models.json")" 'Pi names the variable'
+assert_eq '$LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$HOME/.pi/agent/models.json")" \
+  'Pi references the variable as $LLM_API_KEY (a bare name is a literal since Pi 0.77)'
 assert_eq 'example' "$(jq -r '.defaultProvider' "$HOME/.pi/agent/settings.json")" "Pi's default provider is set"
 dropin="$XDG_CONFIG_HOME/systemd/user/t3code.service.d/50-linux-devops-tools-llm.conf"
 assert_contains "$(cat "$dropin")" "EnvironmentFile=-$env_file" 'the drop-in points the unit at the file'
@@ -169,7 +170,7 @@ pi="$HOME/.pi/agent/models.json"
 jq --arg k "$KEY" '.providers.example.apiKey = $k | .providers.mine = {"baseUrl":"https://other.example.org/v1","apiKey":"MINE"}' \
   "$pi" >"$sandbox/pi.json" && cp "$sandbox/pi.json" "$pi"
 run_module >"$sandbox/m4.log" 2>&1
-assert_eq 'LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" 'a literal equal to the file key becomes the name'
+assert_eq '$LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" 'a literal equal to the file key becomes the reference'
 assert_eq 'MINE' "$(jq -r '.providers.mine.apiKey' "$pi")" "another provider of yours is untouched"
 assert_eq '600' "$(stat -c '%a' "$pi")" 'the file that held the key is 0600'
 if find "$HOME/.pi" -name '*.bak' | grep -q .; then t_not_ok 'a backup copy of the key was left'; else t_ok 'no backup copy of the key is left'; fi
@@ -185,7 +186,7 @@ t_section 'modules/66-t3code.sh — a box with only a hand-made Pi config'
 # The shape this module was written for: Pi holds a literal key, nothing else
 # knows it, and there is no key file yet. One run must move the key into the
 # file and leave Pi naming the variable — with the key in no log.
-rm -f "$env_file"
+rm -f -- "${env_file:?}"
 jq --arg k "$KEY" '.providers.example.apiKey = $k | .providers.example.models[0].name = "Hand Made"' \
   "$pi" >"$sandbox/pi.json" && cp "$sandbox/pi.json" "$pi"
 rc=0
@@ -195,12 +196,57 @@ assert_eq "$KEY" "$(envfile_get "$env_file" LLM_API_KEY)" "the key moves from Pi
 assert_eq 'example' "$(envfile_get "$env_file" LLM_PROVIDER_ID)" 'with the provider'
 assert_eq 'https://llm.example.com/v1' "$(envfile_get "$env_file" LLM_BASE_URL)" 'its base URL'
 assert_eq 'Hand Made' "$(envfile_get "$env_file" LLM_MODEL_NAME)" 'and the model it describes'
-assert_eq 'LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" 'Pi now names the variable'
+assert_eq '$LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" 'Pi now references the variable'
 assert_eq 'Hand Made' "$(jq -r '.providers.example.models[0].name' "$pi")" "and the rest of Pi's provider is as it was"
 if grep -qF "$KEY" "$sandbox/m6.log"; then t_not_ok 'the log contains the key'; else t_ok 'the log does not contain the key'; fi
 before=$(snap)
 run_module >"$sandbox/m7.log" 2>&1
 assert_eq "$before" "$(snap)" 'and a second run writes nothing'
+
+t_section "L1 — the bare \"LLM_API_KEY\" older releases wrote"
+
+# Pi 0.77+ sends a bare name as the literal key. The exact value this module
+# used to write is migrated to the reference; it can never be a real key.
+jq '.providers.example.apiKey = "LLM_API_KEY" | .providers.mine.apiKey = "MINE"' \
+  "$pi" >"$sandbox/pi.json" && cp "$sandbox/pi.json" "$pi"
+run_module >"$sandbox/l1.log" 2>&1
+assert_eq '$LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" 'the legacy bare name becomes "$LLM_API_KEY"'
+assert_eq 'MINE' "$(jq -r '.providers.mine.apiKey' "$pi")" "another provider's value is untouched"
+assert_contains "$(cat "$sandbox/l1.log")" 'a literal since Pi 0.77' 'and the migration is reported'
+before=$(snap)
+run_module >"$sandbox/l1b.log" 2>&1
+assert_eq "$before" "$(snap)" 'a second run writes nothing'
+jq '.providers.example.apiKey = "OTHER_KEY_VAR"' "$pi" >"$sandbox/pi.json" && cp "$sandbox/pi.json" "$pi"
+run_module >"$sandbox/l1c.log" 2>&1
+assert_eq 'OTHER_KEY_VAR' "$(jq -r '.providers.example.apiKey' "$pi")" 'another bare name is left alone'
+assert_contains "$(cat "$sandbox/l1c.log")" 'Set it to "$OTHER_KEY_VAR"' 'and the fix is named'
+jq '.providers.example.apiKey = "$LLM_API_KEY"' "$pi" >"$sandbox/pi.json" && cp "$sandbox/pi.json" "$pi"
+
+t_section 'L4 — a pipeline file WITHOUT an LLM_API_KEY configures nothing'
+
+# The pipeline may leave a per-host file that holds only its other keys. That
+# does not make the host pipeline-configured: opencode.json stays ours, and the
+# key in our own file is the one that is used.
+nokey="$XDG_CONFIG_HOME/a2a/env.nokey"
+mkdir -p "${nokey%/*}"
+printf 'LENS_TRACING_KEY=not-an-llm-key\n' >"$nokey"
+chmod 0600 "$nokey"
+printf '{}\n' >"$oc"
+rc=0
+run_module T3CODE_MANAGED_ENV_FILE="$nokey" >"$sandbox/l4.log" 2>&1 || rc=$?
+assert_eq 0 "$rc" 'the module succeeds'
+assert_eq '{env:LLM_API_KEY}' "$(jq -r '.providers.example.settings.apiKey' "$oc")" 'opencode.json gets the provider: it is still ours'
+assert_contains "$(cat "$sandbox/l4.log")" 'has no LLM_API_KEY: not a pipeline-configured LLM host' 'the run says why'
+if grep -q 'owned by the provisioning pipeline' "$sandbox/l4.log"; then
+  t_not_ok 'opencode.json was reported as pipeline-owned'
+else
+  t_ok 'opencode.json is not reported as pipeline-owned'
+fi
+assert_fail 'llmenv_pipeline_configured is false for it' env T3CODE_MANAGED_ENV_FILE="$nokey" \
+  bash -c '. "$DEVENV_HOME/lib/common.sh"; llmenv_pipeline_configured'
+printf 'LLM_API_KEY=\n' >>"$nokey"
+assert_fail 'and so is it for an empty LLM_API_KEY=' env T3CODE_MANAGED_ENV_FILE="$nokey" \
+  bash -c '. "$DEVENV_HOME/lib/common.sh"; llmenv_pipeline_configured'
 
 t_section 'precedence — a host the provisioning pipeline configured'
 
@@ -224,11 +270,46 @@ run_module T3CODE_MANAGED_ENV_FILE="$managed" >"$sandbox/m8.log" 2>&1 || rc=$?
 assert_eq 0 "$rc" 'the module succeeds'
 assert_eq "$oc_before" "$(sha256sum "$oc")" 'the pipeline-owned opencode.json is not touched'
 assert_eq "$KEY" "$(envfile_get "$env_file" LLM_API_KEY)" "our file keeps its own key — the pipeline's is not copied"
-assert_eq 'LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" "Pi's literal copy of the pipeline key becomes the name"
+assert_eq '$LLM_API_KEY' "$(jq -r '.providers.example.apiKey' "$pi")" "Pi's literal copy of the pipeline key becomes the reference"
 assert_eq "EnvironmentFile=-$managed" "$(grep '^EnvironmentFile=' "$dropin" | tail -n1)" 'the drop-in loads the pipeline file last, so it wins'
 for g in "$sandbox/m8.log" "$pi" "$dropin" "$env_file"; do
   if grep -qF "$PKEY" "$g"; then t_not_ok "${g#"$sandbox"/} contains the pipeline key"; else t_ok "${g#"$sandbox"/} does not contain the pipeline key"; fi
 done
+assert_ok 'llmenv_pipeline_configured is true for it' env T3CODE_MANAGED_ENV_FILE="$managed" \
+  bash -c '. "$DEVENV_HOME/lib/common.sh"; llmenv_pipeline_configured'
+
+t_section "L3 — the pipeline's Pi marker: Pi's config is not ours"
+
+# Where the pipeline left ~/.config/a2a/pi.managed, it owns models.json and
+# settings.json: neither is written, and nothing is seeded from them. The
+# session extension is a file of its own and stays ours.
+marker="$XDG_CONFIG_HOME/a2a/pi.managed"
+: >"$marker"
+pset="$HOME/.pi/agent/settings.json"
+ext="$HOME/.pi/agent/extensions/litellm-session.ts"
+jq -n '{providers: {"estate-pi": {baseUrl: "https://gateway.example.net/v1", api: "openai-completions",
+  apiKey: "!cat ~/.config/a2a/pi.key", models: [{id: "estate-model"}]}}}' >"$pi"
+printf '{"defaultProvider":"estate-pi","defaultModel":"estate-model"}\n' >"$pset"
+rm -f -- "${ext:?}"
+pi_before=$(sha256sum "$pi" "$pset")
+rc=0
+run_module T3CODE_MANAGED_ENV_FILE="$managed" T3CODE_PI_MANAGED_MARKER="$marker" >"$sandbox/l3.log" 2>&1 || rc=$?
+assert_eq 0 "$rc" 'the module succeeds'
+assert_eq "$pi_before" "$(sha256sum "$pi" "$pset")" 'models.json and settings.json are untouched'
+assert_contains "$(cat "$sandbox/l3.log")" 'owned by the provisioning pipeline on this host ('"$marker"')' 'and the run says whose they are'
+assert_file "$ext" 'the session extension is still installed'
+before=$(snap)
+run_module T3CODE_MANAGED_ENV_FILE="$managed" T3CODE_PI_MANAGED_MARKER="$marker" >"$sandbox/l3b.log" 2>&1
+assert_eq "$before" "$(snap)" 'a second run writes nothing'
+
+# A key file with no provider yet must not take the pipeline's Pi provider over.
+cp "$env_file" "$sandbox/env.keep"
+rm -f -- "${env_file:?}"
+run_module T3CODE_MANAGED_ENV_FILE="$managed" T3CODE_PI_MANAGED_MARKER="$marker" >"$sandbox/l3c.log" 2>&1
+assert_fail "nothing is seeded from the pipeline's Pi settings" envfile_get "$env_file" LLM_PROVIDER_ID
+assert_eq "$pi_before" "$(sha256sum "$pi" "$pset")" 'and Pi is still untouched'
+cp "$sandbox/env.keep" "$env_file"
+rm -f -- "${marker:?}"
 
 t_section 'the LiteLLM session plugins'
 

@@ -129,27 +129,37 @@ refused.
   shell. Then delete the line. While it is still there, `devenv` warns when it disagrees with the
   file.
 * A literal `apiKey` in Pi's `~/.pi/agent/models.json` for the configured provider is **moved**:
-  it goes into the file, and Pi's entry becomes `"apiKey": "LLM_API_KEY"`. This only happens when
+  it goes into the file, and Pi's entry becomes `"apiKey": "$LLM_API_KEY"`. This only happens when
   the file has no key of its own yet, or holds the same key, so the swap can never break Pi. A
   literal that differs from the file's key is left alone and reported. The provider, base URL
   and model are taken from Pi's config too, on that first run.
 
 ### When the provisioning pipeline configured the host
 
-Hosts managed by our Ansible pipeline already carry their own per-host owner-only
-`~/.config/a2a/env.local` (`LLM_API_KEY`, `LLM_API_BASE`), and the pipeline owns that host's
-`~/.config/opencode/opencode.json`. Where that file exists, **the pipeline's configuration is
-preferred** and this repository's is the fallback:
+Hosts managed by our Ansible pipeline carry their own per-host owner-only
+`~/.config/a2a/env.local` (`LLM_API_KEY`, `LLM_API_BASE`). When that file holds an
+`LLM_API_KEY`, the host is **pipeline-configured**, the pipeline owns its
+`~/.config/opencode/opencode.json`, and **the pipeline's configuration is preferred** over this
+repository's:
 
 * the shell loader and the drop-in read the pipeline's file **after** ours, so its key and base
   URL win;
 * its key is never copied into `~/.config/t3code.env`;
 * `opencode.json` is not touched. The pipeline rewrites that file byte for byte, so a merge here
-  would only make the two fight;
-* Pi, which the pipeline does not configure, still gets the provider, and reads the pipeline's
-  key through `LLM_API_KEY`.
+  would only make the two fight.
 
-`T3CODE_MANAGED_ENV_FILE` overrides that path, and `T3CODE_ENV_FILE` overrides ours.
+An `~/.config/a2a/env.local` **without** an `LLM_API_KEY` (one that carries only the pipeline's
+other keys) does not make the host pipeline-configured: the key in `~/.config/t3code.env` is used
+and `opencode.json` is handled as on any other box. A value it does have still wins in the shells and
+the drop-in.
+
+Pi's `~/.pi/agent/models.json` and `settings.json` are the pipeline's only where it left the
+marker `~/.config/a2a/pi.managed`. There, neither file is written and nothing is seeded from them
+(the session extension is still installed: it is a file of its own). Without the marker Pi gets
+this repository's provider and reads whichever key wins through `$LLM_API_KEY`.
+
+`T3CODE_MANAGED_ENV_FILE` overrides the pipeline file's path, `T3CODE_PI_MANAGED_MARKER` the
+marker's, and `T3CODE_ENV_FILE` ours.
 
 ## OpenCode
 
@@ -169,11 +179,15 @@ When `LLM_BASE_URL`, `LLM_PROVIDER_ID` and `LLM_MODEL_ID` are all known, `devenv
 ## Pi
 
 [`config/t3code/pi-models.jq`](../config/t3code/pi-models.jq) renders the same provider into
-`~/.pi/agent/models.json`, with `"apiKey": "LLM_API_KEY"`. That is Pi's own environment-variable
-form: an `apiKey` that names a variable is resolved to its value at request time.
+`~/.pi/agent/models.json`, with `"apiKey": "$LLM_API_KEY"`. That is Pi's environment-variable
+form: `$NAME` or `${NAME}` is resolved to the variable's value at request time. Since Pi 0.77 a
+bare `"LLM_API_KEY"` is a **literal**, sent as the key itself; the bare name that older releases
+of this repository wrote is rewritten to `"$LLM_API_KEY"` on the next run. Another bare
+upper-case name is left alone and reported.
 `~/.pi/agent/settings.json` gets `defaultProvider`/`defaultModel` only when they are unset. An
 existing `models.json` gets the provider only if it is missing. Other providers in it are never
-touched. Pi needs Node.js 22.19+, and `NODE_VERSION` provides it.
+touched. On a host with the pipeline's Pi marker, neither file is touched (see above). Pi needs
+Node.js 22.19+, and `NODE_VERSION` provides it.
 
 ## LiteLLM session ids
 
@@ -187,8 +201,8 @@ session:
 
 LiteLLM groups requests by that id, and can route on it when session affinity is enabled; see
 [LiteLLM routing](https://docs.litellm.ai/docs/routing). Both plugins act only on the provider
-and model named by `LLM_PROVIDER_ID` and `LLM_MODEL_ID` (and, for Pi, only on
-`openai-completions` requests). Every other provider passes through untouched, as does a request
+named by `LLM_PROVIDER_ID`, for every model of it (and, for Pi, only on `openai-completions`
+requests). Every other provider passes through untouched, as does a request
 that already carries an id. Neither plugin reads or writes a credential. The OpenCode plugin
 uses the 2.x plugin API, so on OpenCode 1.x it is not installed. On a JSONC or pipeline-owned
 `opencode.json`, add `"./litellm-session"` to `plugins` yourself if you want it.

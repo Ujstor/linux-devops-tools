@@ -11,9 +11,9 @@
 #     agent it starts              (systemd hands the unit's environment down to
 #                                  the server, its process launcher and each
 #                                  provider it spawns)
-# OpenCode's config says {env:LLM_API_KEY} and Pi's says "LLM_API_KEY" (Pi treats
-# an apiKey that names a set variable as that variable), so the key itself is in
-# exactly ONE place and never in a config file.
+# OpenCode's config says {env:LLM_API_KEY} and Pi's says "$LLM_API_KEY" (Pi
+# interpolates `$NAME` / `${NAME}`; a bare name is a literal since Pi 0.77), so
+# the key itself is in exactly ONE place and never in a config file.
 #
 # FORMAT: KEY=VALUE, one per line, literal — no quotes needed, no expansion, `#`
 # comments. That is the common subset of what systemd's EnvironmentFile= and the
@@ -41,12 +41,32 @@ llmenv_file() {
 
 # llmenv_managed_file
 #   Prints the path of the per-host key file the provisioning pipeline writes on
-#   the hosts it manages (LLM_API_KEY, LLM_API_BASE). When it exists it is
-#   PREFERRED over llmenv_file: loaded after it by the shells and the service,
-#   and the module then leaves the pipeline-owned OpenCode config alone.
+#   the hosts it manages (LLM_API_KEY, LLM_API_BASE). Each value it HAS is
+#   PREFERRED over llmenv_file's: it is loaded after it by the shells and the
+#   service. Whether the pipeline also owns the OpenCode config is
+#   llmenv_pipeline_configured's question, not this file's existence.
 #   T3CODE_MANAGED_ENV_FILE overrides the path.
 llmenv_managed_file() {
   printf '%s\n' "${T3CODE_MANAGED_ENV_FILE:-$HOME/.config/a2a/env.local}"
+}
+
+# llmenv_pipeline_configured
+#   0 when the provisioning pipeline configured this host's LLM access: its
+#   per-host file exists AND holds a non-empty LLM_API_KEY. A file without a key
+#   is the pipeline's for other settings (telemetry keys, say) and does not make
+#   the host pipeline-configured: the module then still owns opencode.json, and
+#   our own key is the one in use. Read-only.
+llmenv_pipeline_configured() {
+  envfile_get "$(llmenv_managed_file)" LLM_API_KEY >/dev/null 2>&1
+}
+
+# llmenv_pi_marker
+#   Prints the path of the marker the provisioning pipeline leaves where IT owns
+#   Pi's models.json and settings.json. While it exists the module writes neither
+#   and seeds nothing from them: one owner per file. T3CODE_PI_MANAGED_MARKER
+#   overrides the path.
+llmenv_pi_marker() {
+  printf '%s\n' "${T3CODE_PI_MANAGED_MARKER:-$HOME/.config/a2a/pi.managed}"
 }
 
 # llmenv_get KEY

@@ -68,7 +68,8 @@ the environment always wins over a profile's default.
 | `INSTALL_K8S_OPT=1` | `kor`, `kube-linter`, `kube-bench`, `nerdctl`, `kubeseal` |
 | `INSTALL_AI_AGENTS=1` | `crush`. The six T3 Code agent CLIs are base installs and are not gated |
 | `DEVENV_T3_VERIFY=0` | `t3code` skips its `GET $LLM_BASE_URL/models` probe |
-| `T3CODE_ENV_FILE` / `T3CODE_MANAGED_ENV_FILE` | the shared LLM key file (`~/.config/t3code.env`) and the pipeline's per-host one (`~/.config/a2a/env.local`, preferred when present) — [t3code.md](t3code.md) |
+| `T3CODE_ENV_FILE` / `T3CODE_MANAGED_ENV_FILE` | the shared LLM key file (`~/.config/t3code.env`) and the pipeline's per-host one (`~/.config/a2a/env.local`, preferred when present; the host is pipeline-configured only when it holds an `LLM_API_KEY`) — [t3code.md](t3code.md) |
+| `T3CODE_PI_MANAGED_MARKER` | the pipeline's marker (`~/.config/a2a/pi.managed`): where it exists, Pi's `models.json` / `settings.json` are not touched — [t3code.md](t3code.md) |
 | `INSTALL_HOMEBREW=1` | actually install Homebrew instead of only auditing it (needs glibc ≥ 2.39) |
 | `TMUX_FROM_SOURCE=1` | build tmux instead of taking the distribution's |
 | `ENABLE_NALA_ALIAS=1` | `alias apt='nala'` — an alias, never a function, and `sudo` is never redefined. Debian family only |
